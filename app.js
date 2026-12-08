@@ -226,8 +226,9 @@ function openPop(anchor, html, bind) {
   popAnchor = anchor;
   pop.innerHTML = html; pop.hidden = false;
   const a = anchor.getBoundingClientRect(), base = app.getBoundingClientRect();
-  pop.style.top = (a.bottom - base.top + 4) + 'px';
-  pop.style.left = Math.max(0, Math.min(a.right - base.left - pop.offsetWidth, base.width - pop.offsetWidth)) + 'px';
+  const z = zoomNow();   // 확대 중이면 화면 좌표 → 앱 안 좌표
+  pop.style.top = ((a.bottom - base.top) / z + 4) + 'px';
+  pop.style.left = Math.max(0, Math.min((a.right - base.left) / z - pop.offsetWidth, base.width / z - pop.offsetWidth)) + 'px';
   bind(pop);
 }
 const closePop = () => { $('pop').hidden = true; popAnchor = null; };
@@ -349,13 +350,14 @@ function startDrag(e, li, startY) {
   const offY = startY - r.top;
   const ghost = li.cloneNode(true);
   ghost.classList.add('ghost');
-  Object.assign(ghost.style, { width: r.width + 'px', left: r.left + 'px', top: (e.clientY - offY) + 'px' });
+  const z = zoomNow();
+  Object.assign(ghost.style, { zoom: z, width: r.width / z + 'px', left: r.left / z + 'px', top: (e.clientY - offY) / z + 'px' });
   doc.body.append(ghost);
   li.classList.add('placeholder');
   let chip = null;
 
   const move = ev => {
-    ghost.style.top = (ev.clientY - offY) + 'px';
+    ghost.style.top = (ev.clientY - offY) / z + 'px';
     const el = doc.elementFromPoint(ev.clientX, ev.clientY);
     const c = el && el.closest('[data-dropcat]');
     if (chip !== c) { if (chip) chip.classList.remove('over'); chip = c; if (c) c.classList.add('over'); }
@@ -791,3 +793,31 @@ function tickClocks() {
 }
 tickClocks();
 setInterval(tickClocks, 1000);
+
+// 확대: 창을 화면 가득 키웠을 때만 오른쪽 아래 − 100% + (100~200%, 10%씩). 작은 창에선 100%로 보이고, 고른 배율은 기억
+let zoomLv = Math.min(200, Math.max(100, +localStorage.getItem('ai-zoom') || 100));
+let zoomFull = false;
+function zoomNow() { return zoomFull ? zoomLv / 100 : 1; }
+function isFullWin() {
+  const w = win(), s = w.screen;
+  const width = w.innerWidth - (drawer && !noteOn ? 316 : 0);   // PC 앱: 창 밖에 숨긴 노트 칸 폭은 빼고
+  return width >= s.availWidth - 20 && w.innerHeight >= s.availHeight - 160;
+}
+function applyZoom() {
+  zoomFull = isFullWin();
+  app.style.setProperty('--z', zoomNow());
+  $('zoomBox').hidden = !zoomFull;
+  $('zoomLv').textContent = zoomLv + '%';
+  $('zoomOut').disabled = zoomLv <= 100;
+  $('zoomIn').disabled = zoomLv >= 200;
+}
+function setZoom(v) {
+  zoomLv = Math.min(200, Math.max(100, v));
+  localStorage.setItem('ai-zoom', zoomLv);
+  closePop(); applyZoom();
+}
+$('zoomOut').addEventListener('click', () => setZoom(zoomLv - 10));
+$('zoomIn').addEventListener('click', () => setZoom(zoomLv + 10));
+$('zoomLv').addEventListener('click', () => setZoom(100));
+window.addEventListener('resize', applyZoom);
+applyZoom();

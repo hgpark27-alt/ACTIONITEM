@@ -226,6 +226,18 @@ button.icon:hover { color: var(--ink); }
 #toast { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
 #toast button { border: none; padding: 0; color: var(--on-ink); font-weight: 700; font-size: 13px; text-decoration: underline; }
 #toast button:hover { background: none; }
+/* 확대 (화면 가득일 때만): #app 전체를 --z 배율로, 버튼·PC 앱 노트 칸은 원래 크기 */
+#app { zoom: var(--z, 1); }
+#zoomBox, html.host #note { zoom: calc(1 / var(--z, 1)); }
+#zoomBox {
+  position: fixed; right: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 2px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 6px 16px rgba(0,0,0,.06);
+}
+#zoomBox[hidden] { display: none; }
+#zoomBox button { border: none; border-radius: 999px; min-width: 30px; height: 28px; padding: 0 8px; font-size: 15px; color: var(--ink); }
+#zoomBox #zoomLv { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 46px; }
+#zoomBox button:disabled { color: var(--faint); background: none; cursor: default; }
 #pipNote { text-align: center; color: var(--muted); margin-top: 80px; }
 
 /* 폰·태블릿 (마우스 올리기 없음) → 버튼 항상 표시 */
