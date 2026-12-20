@@ -18,6 +18,7 @@ static class Program
     static void Main()
     {
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }   // 고해상도 화면에서 흐릿하지 않게
+        if (Installer.InstallIfNeeded()) return;                            // 받은 파일을 실행하면 설치 후 설치본을 띄우고 끝
         AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbedded;          // exe 안에 넣어둔 WebView2 DLL 사용
         Runner.Run();
     }
@@ -31,6 +32,163 @@ static class Program
             byte[] b = new byte[s.Length];
             s.Read(b, 0, b.Length);
             return Assembly.Load(b);
+        }
+    }
+}
+
+// 설치: 이 exe 하나가 설치 파일 역할. 관리자 권한 없이 내 계정 폴더에 복사 + 바탕화면·시작 메뉴 바로가기
+// 이미 설치돼 있으면 새 파일로 덮어씀(업데이트). 테스트 모드(폴더 인자)에서는 설치하지 않음
+static class Installer
+{
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool DeleteFile(string path);
+
+    public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "ActionItem");
+    public static readonly string Exe = Path.Combine(Dir, "ActionItem.exe");
+
+    public static bool InstallIfNeeded()
+    {
+        if (Environment.GetCommandLineArgs().Length > 1) return false;
+        string me = Path.GetFullPath(Application.ExecutablePath);
+        if (string.Equals(me, Path.GetFullPath(Exe), StringComparison.OrdinalIgnoreCase)) return false;
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            CloseInstalledApp();
+            File.Copy(me, Exe, true);
+            DeleteFile(Exe + ":Zone.Identifier");     // 인터넷에서 받은 표시 제거 → 설치본 실행 때 경고 반복 안 뜸
+            Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Action Items.lnk"));
+            Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Action Items.lnk"));
+            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+                if (k.GetValue("ActionItem") != null) k.SetValue("ActionItem", "\"" + Exe + "\"");   // 자동 실행을 켜 둔 경우 설치본으로
+            System.Diagnostics.Process.Start(Exe);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("설치하지 못해서 이 파일 그대로 실행합니다.\n\n" + ex.Message, "Action Items");
+            return false;
+        }
+    }
+
+    // 설치본이 켜져 있으면 닫아야 덮어쓸 수 있음
+    static void CloseInstalledApp()
+    {
+        foreach (System.Diagnostics.Process p in System.Diagnostics.Process.GetProcessesByName("ActionItem"))
+        {
+            try
+            {
+                if (p.Id == System.Diagnostics.Process.GetCurrentProcess().Id) continue;
+                if (!string.Equals(p.MainModule.FileName, Exe, StringComparison.OrdinalIgnoreCase)) continue;
+                p.CloseMainWindow();
+                if (!p.WaitForExit(3000)) { p.Kill(); p.WaitForExit(3000); }
+            }
+            catch { }
+        }
+    }
+
+    static void Shortcut(string lnkPath)
+    {
+        Type t = Type.GetTypeFromProgID("WScript.Shell");
+        object sh = Activator.CreateInstance(t);
+        object lnk = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { lnkPath });
+        Type lt = lnk.GetType();
+        lt.InvokeMember("TargetPath", BindingFlags.SetProperty, null, lnk, new object[] { Exe });
+        lt.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, lnk, new object[] { Dir });
+        lt.InvokeMember("IconLocation", BindingFlags.SetProperty, null, lnk, new object[] { Exe + ",0" });
+        lt.InvokeMember("Description", BindingFlags.SetProperty, null, lnk, new object[] { "Action Items" });
+        lt.InvokeMember("Save", BindingFlags.InvokeMethod, null, lnk, null);
+    }
+}
+
+// 할 일 후보 작은 창: 항상 위, 앞 창보다 오른쪽 아래로 30px씩 겹쳐 쌓임, 나타날 때 하던 일의 포커스는 뺏지 않음
+class CandForm : Form
+{
+    public static CoreWebView2Environment Env;
+    public static string TestFolder;
+    static readonly System.Collections.Generic.List<CandForm> open = new System.Collections.Generic.List<CandForm>();
+
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+
+    readonly string id;
+    readonly WebView2 web;
+
+    public static void Open(string id, Uri url, uint dpi)
+    {
+        CandForm f = open.Find(x => x.id == id);
+        if (f != null) { f.Activate(); SetForegroundWindow(f.Handle); return; }
+        f = new CandForm(id, url, dpi);
+        open.Add(f);
+        f.Show();
+    }
+
+    CandForm(string id, Uri url, uint dpi)
+    {
+        this.id = id;
+        double s = (dpi > 0 ? dpi : 96) / 96.0;
+        Text = "할 일 후보";
+        FormBorderStyle = FormBorderStyle.FixedToolWindow;
+        MaximizeBox = MinimizeBox = false;
+        ShowInTaskbar = false;
+        BackColor = Color.White;
+        StartPosition = FormStartPosition.Manual;
+        ClientSize = new Size((int)(360 * s), (int)(170 * s));
+        Rectangle work = Screen.PrimaryScreen.WorkingArea;
+        int step = (int)(30 * s);
+        Point p = new Point(work.Left + (work.Width - Width) / 2 - (int)(120 * s), work.Top + (int)(120 * s));
+        if (open.Count > 0) p = new Point(open[open.Count - 1].Left + step, open[open.Count - 1].Top + step);
+        if (p.X + Width > work.Right || p.Y + Height > work.Bottom) p = new Point(work.Left + (work.Width - Width) / 2 - (int)(120 * s), work.Top + (int)(120 * s));
+        Location = p;
+
+        web = new WebView2();
+        web.DefaultBackgroundColor = Color.White;
+        web.Dock = DockStyle.Fill;
+        Controls.Add(web);
+        Load += async (o, e) =>
+        {
+            try
+            {
+                await web.EnsureCoreWebView2Async(Env);
+                if (TestFolder != null) web.CoreWebView2.SetVirtualHostNameToFolderMapping("actionitem.local", TestFolder, CoreWebView2HostResourceAccessKind.Allow);
+                web.CoreWebView2.WebMessageReceived += OnMessage;
+                web.Source = url;
+            }
+            catch (Exception ex) { MessageBox.Show("후보 창을 열지 못했습니다.\n\n" + ex.Message, "Action Items"); Close(); }
+        };
+        Activated += (o, e) => web.Focus();   // 창을 누르면 바로 Y·N 키가 먹게
+    }
+
+    // 항상 위는 창을 만들 때부터 (TopMost 속성을 쓰면 나타날 때 포커스를 뺏음)
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x8; return c; } }   // WS_EX_TOPMOST
+
+    void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        string msg;
+        try { msg = e.TryGetWebMessageAsString(); } catch { return; }
+        if (msg == "close") Close();
+        else if (msg.StartsWith("mail:")) OpenMail(msg.Substring(5));
+    }
+
+    // 원본 메일을 Outlook에서 열기 (EntryID는 16진수 글자만 허용)
+    static void OpenMail(string entryId)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(entryId, "^[0-9A-Fa-f]+$")) return;
+        try { System.Diagnostics.Process.Start("outlook.exe", "/select \"outlook:" + entryId + "\""); }
+        catch (Exception ex) { MessageBox.Show("Outlook을 열지 못했습니다.\n\n" + ex.Message, "Action Items"); }
+    }
+
+    // 닫으면 남은 창 중 맨 위 창으로 포커스
+    bool wasActive;
+    protected override void OnFormClosing(FormClosingEventArgs e) { wasActive = GetForegroundWindow() == Handle; base.OnFormClosing(e); }
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        open.Remove(this);
+        base.OnFormClosed(e);
+        if (wasActive && open.Count > 0)
+        {
+            CandForm next = open[open.Count - 1];
+            next.BeginInvoke((Action)(() => { next.Activate(); SetForegroundWindow(next.Handle); }));   // 닫힌 창이 다 없어진 뒤에 (먼저 하면 Windows가 덮어씀)
         }
     }
 }
@@ -89,11 +247,14 @@ class MainForm : Form
             CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dataDir, "webview"));
             await web.EnsureCoreWebView2Async(env);
             web.CoreWebView2.WebMessageReceived += OnWebMessage;
-            await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__aiStrip = 1;");   // 노트 서랍 방식 지원 알림
+            web.CoreWebView2.NewWindowRequested += OnNewWindow;
+            await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__aiStrip = 1; window.__aiPopup = 1;");   // 노트 서랍 방식·후보 작은 창 지원 알림
+            CandForm.Env = env;
             // 테스트용: 실행 인자로 폴더를 주면 온라인 대신 그 폴더의 화면을 띄움
             string[] args = Environment.GetCommandLineArgs();
             if (args.Length > 1 && Directory.Exists(args[1]))
             {
+                CandForm.TestFolder = args[1];
                 web.CoreWebView2.SetVirtualHostNameToFolderMapping("actionitem.local", args[1], CoreWebView2HostResourceAccessKind.Allow);
                 Text = "Action Items (테스트)";
                 web.Source = new Uri("https://actionitem.local/index.html");
@@ -126,6 +287,18 @@ class MainForm : Form
         if (msg == "note:open") SetNote(true);
         if (msg == "note:close") SetNote(false);
         SendPinState();
+    }
+
+    // 웹이 window.open("popup.html?id=..") → 후보 작은 창 (이미 떠 있으면 앞으로)
+    void OnNewWindow(object sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        Uri u;
+        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out u) || !u.AbsolutePath.EndsWith("/popup.html")) return;
+        e.Handled = true;
+        string id = null;
+        foreach (string kv in u.Query.TrimStart('?').Split('&'))
+            if (kv.StartsWith("id=")) id = Uri.UnescapeDataString(kv.Substring(3));
+        if (!string.IsNullOrEmpty(id)) CandForm.Open(id, u, GetDpiForWindow(Handle));
     }
 
     void SendPinState()

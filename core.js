@@ -328,3 +328,43 @@ export function weekSyncPlan(week, items, today, now = Date.now()) {
   for (const i of items) if (i.wk && !i.done && i.date >= today && i.date <= end && !want.has(i.id)) u[i.id] = null;
   return u;
 }
+
+/* ---------- 할 일 후보: Claude(DUET)가 u/{key}/inbox 에 올리고, 사용자가 Y/N ---------- */
+// 후보 = { title: "고객사 > 제품 > 할 일 MMDD", why: 근거 한 줄, srcKey: Outlook EntryID, createdAt, status: new|yes|no }
+// 기한은 글 안에 "1230"처럼 MMDD로 둔다. "12/30"은 앱이 날짜로 바꿔 버리므로 1230으로 고쳐 넣음
+export const fixMMDD = text => String(text).replace(/(^|[^\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/g, (m, a, mm, dd) => a + mm.padStart(2, '0') + dd.padStart(2, '0'));
+// Claude가 넣는 항목: 무조건 Memo 맨 위 (날짜·액션 아이템 칸은 사용자가 정함)
+export function claudeMemo(text, items, today, now, extra = {}) {
+  const p = parseQuickInput(fixMMDD(text), today);
+  if (!p.title) return null;
+  return { category: p.category, title: p.title, done: false, createdAt: now, updatedAt: now, by: 'claude',
+    memo: true, order: Math.min(0, ...items.filter(i => i.memo).map(i => i.order ?? 0)) - 1, ...extra };
+}
+export const srcKeyOf = s => String(s ?? '').trim().replace(/^outlook:/i, '');
+// 올릴 것 고르기: 이미 올린 메일(Y/N 끝난 것 포함)·이미 항목에 있는 메일·같은 묶음 안 중복·제목 없음은 건너뜀
+export function inboxAddPlan(cands, inbox, items, now) {
+  const seen = new Set([...Object.values(inbox || {}).map(c => c.srcKey), ...items.map(i => i.srcKey)].filter(Boolean));
+  const titles = new Set(Object.values(inbox || {}).filter(c => c.status === 'new').map(c => c.title));
+  const add = {}, skipped = [];
+  cands.forEach((c, k) => {
+    const title = String(c.title ?? '').trim(), srcKey = srcKeyOf(c.srcKey);
+    if (!title) return skipped.push({ title, reason: '제목 없음' });
+    if (srcKey ? seen.has(srcKey) : titles.has(title)) return skipped.push({ title, reason: '이미 있음' });
+    if (srcKey) seen.add(srcKey); else titles.add(title);
+    const data = { title, why: String(c.why ?? '').trim(), srcKey, createdAt: now, status: 'new' };
+    if (!data.why) delete data.why;
+    if (!data.srcKey) delete data.srcKey;
+    add['c' + now.toString(36) + k.toString(36).padStart(2, '0')] = data;
+  });
+  return { add, skipped };
+}
+// 아직 안 고른 후보, 올린 순서대로
+export const inboxNew = inbox => Object.entries(inbox || {}).map(([id, c]) => ({ id, ...c }))
+  .filter(c => c.status === 'new').sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id));
+// Y/N → u/{key} 에 update() 할 값. Y면 고친 제목(비우면 원래 제목)으로 Memo 맨 위에 항목을 만듦
+export function inboxDecide(cand, yes, title, items, today, now, newId) {
+  const u = { [`inbox/${cand.id}/status`]: yes ? 'yes' : 'no' };
+  if (!yes) return u;
+  const it = claudeMemo(String(title ?? '').trim() || cand.title, items, today, now, cand.srcKey ? { srcKey: cand.srcKey } : {});
+  return it ? { [`items/${newId}`]: it, ...u } : u;
+}

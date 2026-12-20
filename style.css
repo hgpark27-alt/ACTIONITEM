@@ -430,3 +430,48 @@ html.host #note {
   #weekBtn { margin-right: auto; }
   #clocks { position: absolute; left: 2px; bottom: 0; margin: 0; }
 }
+
+/* 할 일 후보: 헤더 배지 + 폰·브라우저 목록 */
+#candBtn { border: none; border-radius: 999px; padding: 3px 10px; font-size: 12px; background: #fdf0dc; color: #8a4b00; }
+#candBtn:hover { background: #fae3c0; }
+#candBtn[hidden] { display: none; }
+#candBtn b { font-variant-numeric: tabular-nums; }
+#candBtn.pulse { animation: candPulse .5s cubic-bezier(.2,.8,.2,1) 2; }
+@keyframes candPulse { 50% { transform: scale(1.12); } }
+:root[data-theme=dark] #candBtn { background: #3b2e1c; color: #f0c27a; }
+#pop .cands { display: flex; flex-direction: column; width: min(320px, 86vw); max-height: 60vh; overflow-y: auto; }
+#pop .cand { padding: 8px 6px; border-bottom: 1px solid var(--line); }
+#pop .cand:last-child { border-bottom: none; }
+.ctitle, #ctitle { width: 100%; border: none; border-bottom: 1px solid var(--line); padding: 3px 0; font-weight: 600; }
+.ctitle:focus, #ctitle:focus { border-bottom-color: var(--ink); }
+.cwhy, #cwhy { color: var(--muted); font-size: 12px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cbtns { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 8px; }
+#pop .cbtns button { text-align: center; min-width: 44px; border: 1px solid var(--line); }
+#pop .cbtns button.primary { border-color: var(--ink); }
+/* 배지가 있으면 헤더가 길어짐: 600px 안 되는 창에선 시계를 아랫줄로 (좁은 화면과 같은 방식) */
+@media (max-width: 599px) {
+  header:has(#candBtn:not([hidden])) { position: relative; padding-bottom: 18px; }
+  header:has(#candBtn:not([hidden])) #weekBtn { margin-right: auto; }
+  header:has(#candBtn:not([hidden])) #clocks { position: absolute; left: 2px; bottom: 0; margin: 0; }
+}
+@media (hover: none), (pointer: coarse) {
+  #candBtn { font-size: 13.5px; }
+  .ctitle { font-size: 16px; }
+  #pop .cbtns button { min-width: 56px; padding: 7px 10px; }
+}
+
+/* 할 일 후보 작은 창 (PC 앱, 약 360x170) */
+body.candwin { background: var(--panel); overflow: hidden; }
+#cand { padding: 14px 16px 12px; display: flex; flex-direction: column; height: 100vh; animation: candIn .2s cubic-bezier(.2,.8,.2,1); }
+#cand[hidden] { display: none; }
+#ctitle { font-size: 14.5px; }
+#cand .cbtns { margin-top: auto; }
+#cand .cbtns button { min-width: 52px; height: 32px; }
+#cmail { margin-right: auto; padding: 4px 0; }
+#cmail[hidden] { display: none; }
+@keyframes candIn { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  #candBtn.pulse { animation: none; }
+  #cand { animation: candFade .2s ease-out; }
+  @keyframes candFade { from { opacity: 0; } }
+}

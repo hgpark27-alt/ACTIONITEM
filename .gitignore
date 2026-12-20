@@ -3,3 +3,5 @@ firebase-debug.log
 .firebase/
 desktop/.build/
 desktop/dist/
+설치/
+구버전/

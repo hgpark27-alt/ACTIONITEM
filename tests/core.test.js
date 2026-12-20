@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseQuickInput, dateLabel, visibleItems, groupByDate, buildReport,
-  normalizeName, nameToKey, categoryList, categoryTree, renameCategory, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, weekShort, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, weekDue, recentCategories, weekSyncPlan } from '../core.js';
+  normalizeName, nameToKey, categoryList, categoryTree, renameCategory, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, weekShort, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, weekDue, recentCategories, weekSyncPlan,
+  claudeMemo, inboxAddPlan, inboxNew, inboxDecide } from '../core.js';
 
 const TODAY = '2026-11-03';
 
@@ -330,4 +331,47 @@ test('주간업무 ↔ 액션 아이템 연동: 만들기 · 글 바뀌면 따�
   const after = items.filter(i => !['wk-2026-11-26-gone', 'legacy'].includes(i.id)).map(i => i.id === 'wk-2026-11-26-r1' ? { ...i, title: 'Reign 컨콜 9:30' } : i)
     .concat([{ id: 'wk-2026-11-27-r2', wk: 'r2', title: '주간보고', date: '2026-11-27' }]);
   assert.deepEqual(weekSyncPlan(week, after, T, 2000), {});
+});
+
+/* ---------- 할 일 후보 (Claude가 올리고 사용자가 Y/N) ---------- */
+test('Claude 메모: 무조건 Memo 맨 위, by:claude, "12/30"은 날짜로 안 바꾸고 글에 1230으로 남김', () => {
+  const items = [{ id: 'm1', memo: true, order: -3 }, { id: 'a1', date: '2026-12-21', order: 9 }];
+  assert.deepEqual(claudeMemo('ATI > Marquis > 선적방법 회신 12/30', items, '2026-12-21', 500, { srcKey: 'AB' }), {
+    category: 'ATI > Marquis', title: '선적방법 회신 1230', done: false, createdAt: 500, updatedAt: 500,
+    by: 'claude', memo: true, order: -4, srcKey: 'AB' });
+  assert.equal(claudeMemo('   ', items, '2026-12-21', 500), null);
+});
+
+test('후보 올리기: 이미 올린 메일(srcKey, Y/N 끝난 것 포함)·이미 넣은 항목·같은 묶음 안 중복은 건너뜀', () => {
+  const inbox = { c1: { title: '옛 후보', srcKey: 'K1', status: 'no', createdAt: 1 } };
+  const items = [{ id: 'i1', title: '넣은 것', srcKey: 'K2' }];
+  const r = inboxAddPlan([
+    { title: 'A > B > 회신 1222', why: 'Lewis 12/20', srcKey: 'outlook:K3' },
+    { title: '다시', srcKey: 'K1' },
+    { title: '항목에 있음', srcKey: 'K2' },
+    { title: '같은 묶음 두 번째', srcKey: 'K3' },
+    { title: '  ', srcKey: 'K4' },
+  ], inbox, items, 1000);
+  const ids = Object.keys(r.add);
+  assert.equal(ids.length, 1);
+  assert.deepEqual(r.add[ids[0]], { title: 'A > B > 회신 1222', why: 'Lewis 12/20', srcKey: 'K3', createdAt: 1000, status: 'new' });
+  assert.deepEqual(r.skipped.map(s => s.title), ['다시', '항목에 있음', '같은 묶음 두 번째', '']);
+  assert.match(ids[0], /^[A-Za-z0-9_-]+$/);   // Firebase 키로 쓸 수 있는 글자만
+});
+
+test('후보 목록: 안 고른 것(new)만, 올린 순서대로', () => {
+  const inbox = { b: { title: '둘', status: 'new', createdAt: 2 }, a: { title: '하나', status: 'new', createdAt: 1 }, c: { title: '끝', status: 'yes', createdAt: 0 } };
+  assert.deepEqual(inboxNew(inbox).map(c => c.id), ['a', 'b']);
+  assert.deepEqual(inboxNew(null), []);
+});
+
+test('후보 Y: 고친 제목으로 Memo 맨 위에 항목 생성(by:claude, srcKey) + 후보는 yes / N: 후보만 no', () => {
+  const items = [{ id: 'm1', memo: true, order: 0 }];
+  const cand = { id: 'c9', title: 'A > 원래 제목', srcKey: 'K9', status: 'new' };
+  assert.deepEqual(inboxDecide(cand, true, 'A > B > 고친 제목 1224', items, '2026-12-21', 700, 'n1'), {
+    'items/n1': { category: 'A > B', title: '고친 제목 1224', done: false, createdAt: 700, updatedAt: 700, by: 'claude', memo: true, order: -1, srcKey: 'K9' },
+    'inbox/c9/status': 'yes',
+  });
+  assert.equal(inboxDecide(cand, true, '', items, '2026-12-21', 700, 'n1')['items/n1'].title, '원래 제목');   // 비우면 원래 제목
+  assert.deepEqual(inboxDecide(cand, false, '무시', items, '2026-12-21', 700, 'n1'), { 'inbox/c9/status': 'no' });
 });

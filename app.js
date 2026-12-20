@@ -2,7 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getDatabase, ref, onValue, push, update, get, set } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
 import { ymd, parseQuickInput, dateLabel, fullTitle, visibleItems, groupByDate, buildReport,
-  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, weekShort, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan } from './core.js';
+  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, weekShort, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan, inboxNew, inboxDecide } from './core.js?v=20261221';
 
 const db = getDatabase(initializeApp(firebaseConfig));
 const app = document.getElementById('app');
@@ -16,7 +16,7 @@ const TAG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke=
 
 let key = localStorage.getItem('ai-key');
 let name = localStorage.getItem('ai-name');
-let itemsRef = null, unsub = null, noteRef = null, noteUnsub = null;
+let itemsRef = null, unsub = null, noteRef = null, noteUnsub = null, inboxUnsub = null;
 let items = [];            // [{id, ...}]  memo:true = 메모, 아니면 액션 아이템
 let showOld = false;
 let busy = false, pending = false;   // 드래그·편집 중엔 다시 그리기를 미룸
@@ -69,6 +69,7 @@ function start() {
   }, err => toast('DB 오류: ' + err.message));
   startNote();
   startWeek();
+  startInbox();
   $('quick').focus();
 }
 onValue(ref(db, '.info/connected'), s => $('conn').classList.toggle('on', !!s.val()));
@@ -313,6 +314,7 @@ function logout() {
   if (unsub) { unsub(); unsub = null; } items = [];
   if (noteUnsub) { noteUnsub(); noteUnsub = null; } $('noteText').innerHTML = '';
   if (weekUnsub) { weekUnsub(); weekUnsub = null; } week = {}; renderWeek(); itemsReady = weekReady = false;
+  if (inboxUnsub) { inboxUnsub(); inboxUnsub = null; } cands = []; candOpened.clear(); renderCand();
   showLogin();
 }
 
@@ -598,6 +600,61 @@ function wpopKey(e) {
   if (e.key === 'Escape') { e.stopPropagation(); if (wpop.edit === -1 && !e.target.value) return closePop(); wpop.edit = null; renderWpop(); }
 }
 
+/* ---------- 할 일 후보 (Claude가 u/{key}/inbox 에 올림 → 사용자가 Y/N) ---------- */
+// PC 앱: 후보마다 작은 창(popup.html)을 띄움 · 폰·브라우저: 헤더 배지 → 목록에서 Y/N
+const popupHost = !!(host && window.__aiPopup);   // 새 PC 앱만 작은 창 지원 (옛 exe는 목록 방식)
+let cands = [];
+const candOpened = new Set();   // 이번 실행에서 이미 띄운 창 (닫은 건 배지를 눌러야 다시)
+function startInbox() {
+  if (inboxUnsub) inboxUnsub();
+  inboxUnsub = onValue(ref(db, `u/${key}/inbox`), snap => {
+    cands = inboxNew(snap.val());
+    renderCand();
+    if (popupHost) openCandWins(cands.filter(c => !candOpened.has(c.id)));
+    if (!$('pop').hidden && $('pop').querySelector('.cands')) renderCandList();
+  });
+}
+function renderCand() {
+  const b = $('candBtn'), n = cands.length, before = +(b.dataset.n || 0);
+  b.hidden = !n; b.dataset.n = n;
+  b.innerHTML = `후보 <b>${n}</b>`;
+  if (n > before) { b.classList.remove('pulse'); void b.offsetWidth; b.classList.add('pulse'); }
+}
+function openCandWins(list) {
+  list.forEach(c => { candOpened.add(c.id); window.open('popup.html?id=' + encodeURIComponent(c.id), '_blank'); });
+}
+function showCands(btn) {
+  if (popupHost) return openCandWins(cands);   // 닫았던 창도 다시 (열린 창은 앞으로)
+  if (cands.length) openPop(btn, `<div class="cands">${candRows()}</div>`, bindCandList);
+}
+const candRows = () => cands.map(c => `<div class="cand" data-id="${esc(c.id)}">
+    <input class="ctitle" value="${esc(c.title)}" autocomplete="off" spellcheck="false">
+    ${c.why ? `<div class="cwhy">${esc(c.why)}</div>` : ''}
+    <div class="cbtns"><button data-yn="n">N</button><button data-yn="y" class="primary">Y</button></div></div>`).join('');
+// 목록이 열린 채로 후보가 바뀌면(다른 기기에서 고름 등) 다시 그림. 다 고르면 닫힘
+function renderCandList() {
+  if (!cands.length) return closePop();
+  const box = $('pop').querySelector('.cands'), ids = new Set(cands.map(c => c.id));
+  box.querySelectorAll('.cand').forEach(r => { if (!ids.has(r.dataset.id)) r.remove(); });   // 고친 제목은 그대로 두고 고른 것만 뺌
+  if (box.querySelectorAll('.cand').length === cands.length) return;
+  box.innerHTML = candRows();
+  bindCandList();
+}
+function bindCandList() {
+  const box = $('pop').querySelector('.cands');
+  box.querySelectorAll('[data-yn]').forEach(b => b.onclick = () => {
+    const row = b.closest('.cand'), c = cands.find(x => x.id === row.dataset.id);
+    if (c) decideCand(c, b.dataset.yn === 'y', row.querySelector('.ctitle').value);
+  });
+  box.querySelectorAll('.ctitle').forEach(i => i.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) i.closest('.cand').querySelector('[data-yn=y]').click();
+  }));
+}
+function decideCand(c, yes, title) {
+  update(ref(db, `u/${key}`), inboxDecide(c, yes, title, items, today(), Date.now(), push(itemsRef).key));
+  if (yes) toast('Memo에 추가');
+}
+
 /* ---------- 노트 (왼쪽, RAW 메모) → 메모 → 액션 아이템 ---------- */
 // 노트 글은 u/{key}/note 에 저장, PC·폰 실시간 동기화 (쓰는 중인 쪽은 덮어쓰지 않음)
 let noteT = 0;
@@ -698,6 +755,7 @@ app.addEventListener('click', e => {
   if (t.closest('#week') && !$('week').classList.contains('open')) return setWeekOpen(true);   // 얇은 띠 누르면 펼침
   if (t.closest('#week .wcell')) return openWpop(t.closest('.wcell'));   // 날짜 누르면 그날 업무 작은 창
   if (t.closest('#noteU')) return underlineNote();
+  if (t.closest('#candBtn')) return showCands(t.closest('#candBtn'));
   if (t.id === 'nameEnter') return enter($('nameInput').value);
   if (t.id === 'copyBtn') return copyReport();
   if (t.closest('#pinBtn')) return togglePin();

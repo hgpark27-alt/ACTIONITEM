@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>할 일 후보</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="style.css?v=20261221">
+  <script>document.documentElement.dataset.theme = localStorage.getItem('ai-theme') || 'light';</script>
+</head>
+<body class="candwin">
+  <main id="cand" hidden>
+    <input id="ctitle" autocomplete="off" spellcheck="false">
+    <div id="cwhy"></div>
+    <div class="cbtns">
+      <button id="cmail" class="link">메일</button>
+      <button id="cno">N</button>
+      <button id="cyes" class="primary">Y</button>
+    </div>
+  </main>
+  <script type="module" src="popup.js?v=20261221"></script>
+</body>
+</html>
