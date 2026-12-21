@@ -353,8 +353,14 @@ export const inboxNew = inbox => Object.entries(inbox || {}).map(([id, c]) => ({
   .filter(c => c.status === 'new').sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id));
 // Y/N → u/{key} 에 update() 할 값. Y면 고친 제목(비우면 원래 제목)으로 Memo 맨 위에 항목을 만듦
 export function inboxDecide(cand, yes, title, items, today, now, newId) {
-  const u = { [`inbox/${cand.id}/status`]: yes ? 'yes' : 'no' };
+  const u = { [`inbox/${cand.id}/status`]: yes ? 'yes' : 'no', [`inbox/${cand.id}/decidedAt`]: now };
   if (!yes) return u;
   const it = claudeMemo(String(title ?? '').trim() || cand.title, items, today, now, cand.srcKey ? { srcKey: cand.srcKey } : {});
   return it ? { [`items/${newId}`]: it, ...u } : u;
 }
+// 창 닫음(X) = 기록으로 / 복구 = 다시 후보(new)
+export const inboxDismiss = (id, now) => ({ [`inbox/${id}/status`]: 'closed', [`inbox/${id}/decidedAt`]: now });
+export const inboxRestore = id => ({ [`inbox/${id}/status`]: 'new', [`inbox/${id}/decidedAt`]: null });
+// 기록: N·닫음, 고른 시각 최신순 (고른 시각 없는 옛것은 올린 시각)
+export const inboxArchive = inbox => Object.entries(inbox || {}).map(([id, c]) => ({ id, ...c, at: c.decidedAt ?? c.createdAt ?? 0 }))
+  .filter(c => c.status === 'no' || c.status === 'closed').sort((a, b) => b.at - a.at);

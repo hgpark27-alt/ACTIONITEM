@@ -166,7 +166,7 @@ class CandForm : Form
     {
         string msg;
         try { msg = e.TryGetWebMessageAsString(); } catch { return; }
-        if (msg == "close") Close();
+        if (msg == "close") { byWeb = true; Close(); }
         else if (msg.StartsWith("mail:")) OpenMail(msg.Substring(5));
     }
 
@@ -180,7 +180,23 @@ class CandForm : Form
 
     // 닫으면 남은 창 중 맨 위 창으로 포커스
     bool wasActive;
-    protected override void OnFormClosing(FormClosingEventArgs e) { wasActive = GetForegroundWindow() == Handle; base.OnFormClosing(e); }
+    // 사용자가 X로 닫으면 바로 닫지 않고 웹에 알려 기록으로 옮긴 뒤 닫음 (응답 없으면 3초 뒤 그냥 닫음)
+    bool byWeb;
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing && !byWeb && web.CoreWebView2 != null)
+        {
+            e.Cancel = true;
+            byWeb = true;
+            try { web.CoreWebView2.PostWebMessageAsString("dismiss"); } catch { }
+            Timer t = new Timer { Interval = 3000 };
+            t.Tick += (o, a) => { t.Dispose(); if (!IsDisposed) Close(); };
+            t.Start();
+            return;
+        }
+        wasActive = GetForegroundWindow() == Handle;
+        base.OnFormClosing(e);
+    }
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         open.Remove(this);

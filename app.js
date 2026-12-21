@@ -2,7 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getDatabase, ref, onValue, push, update, get, set } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
 import { ymd, parseQuickInput, dateLabel, fullTitle, visibleItems, groupByDate, buildReport,
-  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan, inboxNew, inboxDecide } from './core.js?v=20261221c';
+  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan, inboxNew, inboxDecide, inboxRestore, inboxArchive } from './core.js?v=20261221d';
 
 const db = getDatabase(initializeApp(firebaseConfig));
 const app = document.getElementById('app');
@@ -287,6 +287,7 @@ function setPop(btn) {
   const on = v => `<span class="ck">${v ? '✓' : ''}</span>`;
   openPop(btn, `
     <button data-s="export">${on(false)}데이터 내보내기 (엑셀)</button>
+    <button data-s="arch">${on(false)}후보 기록 <small>${inboxArchive(inboxAll).length}</small></button>
     <button data-s="dark">${on(theme() === 'dark')}다크 모드</button>
     ${host ? `<button data-s="auto">${on(autostart)}Windows 시작 시 자동 실행</button>` : ''}
     <div class="sep"></div>
@@ -295,6 +296,7 @@ function setPop(btn) {
       const s = b.dataset.s;
       closePop();
       if (s === 'export') exportCSV();
+      if (s === 'arch') showArchive(btn);
       if (s === 'dark') { localStorage.setItem('ai-theme', theme() === 'dark' ? 'light' : 'dark'); applyTheme(); }
       if (s === 'auto') { host.postMessage(autostart ? 'autostart:off' : 'autostart:on'); toast(autostart ? '자동 실행 끔' : '자동 실행 켬'); }
       if (s === 'out') logout();
@@ -606,11 +608,36 @@ const candOpened = new Set();   // 이번 실행에서 이미 띄운 창 (닫은
 function startInbox() {
   if (inboxUnsub) inboxUnsub();
   inboxUnsub = onValue(ref(db, `u/${key}/inbox`), snap => {
-    cands = inboxNew(snap.val());
+    inboxAll = snap.val() || {};
+    cands = inboxNew(inboxAll);
     renderCand();
+    if (!$('pop').hidden && $('pop').querySelector('.arch')) renderArchive();
     if (popupHost) openCandWins(cands.filter(c => !candOpened.has(c.id)));
     if (!$('pop').hidden && $('pop').querySelector('.cands')) renderCandList();
   });
+}
+// 후보 기록 (설정 > 후보 기록): N·창 닫음을 날짜별 최신순으로, 복구하면 다시 후보
+let inboxAll = {};
+function showArchive(btn) {
+  openPop(btn, '<div class="arch"></div>', pop => {
+    renderArchive();
+    pop.querySelector('.arch').addEventListener('click', e => {
+      const r = e.target.closest('[data-r]');
+      if (!r) return;
+      candOpened.delete(r.dataset.r);   // PC면 작은 창 다시 뜸
+      update(ref(db, 'u/' + key), inboxRestore(r.dataset.r));
+      toast('후보로 복구');
+    });
+  });
+}
+function renderArchive() {
+  const box = $('pop').querySelector('.arch'), list = inboxArchive(inboxAll);
+  let day = '';
+  box.innerHTML = list.length ? list.map(c => {
+    const d = new Date(c.at), k = ymd(d), head = k !== day ? `<div class="adate">${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})</div>` : '';
+    day = k;
+    return head + `<div class="arow" title="${esc(c.why || '')}"><span class="atitle">${esc(c.title)}</span><small>${c.status === 'no' ? 'N' : '닫음'}</small><button data-r="${esc(c.id)}">복구</button></div>`;
+  }).join('') : '<div class="aempty">없음</div>';
 }
 function renderCand() {
   const b = $('candBtn'), n = cands.length, before = +(b.dataset.n || 0);

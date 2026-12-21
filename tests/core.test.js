@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseQuickInput, dateLabel, visibleItems, groupByDate, buildReport,
   normalizeName, nameToKey, categoryList, categoryTree, renameCategory, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, weekDue, recentCategories, weekSyncPlan,
-  claudeMemo, inboxAddPlan, inboxNew, inboxDecide } from '../core.js';
+  claudeMemo, inboxAddPlan, inboxNew, inboxDecide, inboxDismiss, inboxRestore, inboxArchive } from '../core.js';
 
 const TODAY = '2026-11-03';
 
@@ -362,8 +362,22 @@ test('후보 Y: 고친 제목으로 Memo 맨 위에 항목 생성(by:claude, src
   const cand = { id: 'c9', title: 'A > 원래 제목', srcKey: 'K9', status: 'new' };
   assert.deepEqual(inboxDecide(cand, true, 'A > B > 고친 제목 1224', items, '2026-12-21', 700, 'n1'), {
     'items/n1': { category: 'A > B', title: '고친 제목 1224', done: false, createdAt: 700, updatedAt: 700, by: 'claude', memo: true, order: -1, srcKey: 'K9' },
-    'inbox/c9/status': 'yes',
+    'inbox/c9/status': 'yes', 'inbox/c9/decidedAt': 700,
   });
   assert.equal(inboxDecide(cand, true, '', items, '2026-12-21', 700, 'n1')['items/n1'].title, '원래 제목');   // 비우면 원래 제목
-  assert.deepEqual(inboxDecide(cand, false, '무시', items, '2026-12-21', 700, 'n1'), { 'inbox/c9/status': 'no' });
+  assert.deepEqual(inboxDecide(cand, false, '무시', items, '2026-12-21', 700, 'n1'), { 'inbox/c9/status': 'no', 'inbox/c9/decidedAt': 700 });
+});
+
+test('후보 기록: 창 닫음(X)·N 은 기록으로, 고른 시각 최신순 (옛것은 올린 시각) / 복구하면 다시 new', () => {
+  assert.deepEqual(inboxDismiss('c1', 900), { 'inbox/c1/status': 'closed', 'inbox/c1/decidedAt': 900 });
+  assert.deepEqual(inboxRestore('c1'), { 'inbox/c1/status': 'new', 'inbox/c1/decidedAt': null });
+  const inbox = {
+    a: { title: 'N 옛것', status: 'no', createdAt: 100 },
+    b: { title: '닫음', status: 'closed', createdAt: 50, decidedAt: 300 },
+    c: { title: 'N', status: 'no', createdAt: 60, decidedAt: 200 },
+    d: { title: 'Y', status: 'yes', decidedAt: 999 },
+    e: { title: '아직', status: 'new', createdAt: 999 },
+  };
+  assert.deepEqual(inboxArchive(inbox).map(c => c.id), ['b', 'c', 'a']);
+  assert.deepEqual(inboxArchive(null), []);
 });

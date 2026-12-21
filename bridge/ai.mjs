@@ -11,7 +11,7 @@
 //   할 일 후보 (앱이 PC에 팝업으로 띄우고 사용자가 Y/N. Y면 Memo 맨 위에 들어감):
 //   node ai.mjs inbox-add <후보.json>     [{ "title": "고객사 > 제품 > 할 일 1230", "why": "근거 한 줄", "srcKey": "<EntryID>" }, ...]
 //                                         이미 올린 메일(srcKey, Y/N 끝난 것 포함)·이미 항목에 있는 메일은 건너뜀. 쓰기는 PATCH 한 번
-//   node ai.mjs inbox-list [--days 14]    최근 후보와 Y/N 결과 (new = 아직 안 고름)
+//   node ai.mjs inbox-list [--days 14]    최근 후보와 Y/N 결과 (new = 아직 안 고름, closed = 창 닫음. N·closed는 앱 설정 > 후보 기록에서 복구 가능)
 // 사용자 이름은 앱에 입력한 이름(기본 RDRG). 바꾸려면 환경변수 AI_NAME.
 import { readFileSync } from 'node:fs';
 import { nameToKey, claudeMemo, inboxAddPlan } from '../core.js';
@@ -88,7 +88,7 @@ try {
       .filter(c => c.status === 'new' || (c.createdAt ?? 0) >= from).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
     list.forEach(c => console.log(`${c.status} | ${ymd(new Date(c.createdAt ?? 0)).slice(5)} | ${c.title} | ${c.srcKey || '-'}`));
     const n = s => list.filter(c => c.status === s).length;
-    console.log(`최근 ${days}일: 안 고름 ${n('new')} · Y ${n('yes')} · N ${n('no')}`);
+    console.log(`최근 ${days}일: 안 고름 ${n('new')} · Y ${n('yes')} · N ${n('no')} · 창 닫음 ${n('closed')}`);
   } else {
     console.log('사용: add | list | done | undone | del | find | inbox-add | inbox-list  (파일 맨 위 설명 참고)');
   }

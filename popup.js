@@ -2,7 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getDatabase, ref, onValue, update, get, push } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
-import { ymd, inboxDecide } from './core.js?v=20261221c';
+import { ymd, inboxDecide, inboxDismiss } from './core.js?v=20261221d';
 
 const db = getDatabase(initializeApp(firebaseConfig));
 const host = window.chrome && window.chrome.webview;
@@ -43,6 +43,13 @@ async function decide(yes) {
 $('cyes').onclick = () => decide(true);
 $('cno').onclick = () => decide(false);
 window.addEventListener('focus', () => { if (document.activeElement === document.body) $('cyes').focus(); });
+// 창 X로 닫으면 PC 앱이 'dismiss'를 보냄 → 기록(설정 > 후보 기록)으로 옮긴 뒤 닫힘
+if (host) host.addEventListener('message', async e => {
+  if (e.data !== 'dismiss' || busy) return;
+  busy = true;
+  try { await update(ref(db, `u/${key}`), inboxDismiss(id, Date.now())); } catch { }
+  close();
+});
 $('cmail').onclick = () => cand && cand.srcKey && host.postMessage('mail:' + cand.srcKey);
 
 // 키보드: 제목 칸에선 Enter = Y · Esc = 칸 나가기 / 밖에선 Y·N·Enter (한글 입력 상태여도 키 위치로)
