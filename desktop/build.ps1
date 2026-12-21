@@ -22,6 +22,7 @@ $fw = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
   /resource:"$core,Microsoft.Web.WebView2.Core.dll" `
   /resource:"$wf,Microsoft.Web.WebView2.WinForms.dll" `
   /resource:"$loader,WebView2Loader.dll" `
+  /resource:"$d\report-mail.ps1,report-mail.ps1" `
   "$d\ActionItem.cs"
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 Get-Item "$d\dist\ActionItem.exe" | Select-Object FullName, Length

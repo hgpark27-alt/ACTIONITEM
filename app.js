@@ -2,7 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getDatabase, ref, onValue, push, update, get, set } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
 import { ymd, parseQuickInput, dateLabel, fullTitle, visibleItems, groupByDate, buildReport,
-  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan, inboxNew, inboxDecide, inboxRestore, inboxArchive } from './core.js?v=20261221d';
+  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan, inboxNew, inboxDecide, inboxRestore, inboxArchive } from './core.js?v=20261221e';
 
 const db = getDatabase(initializeApp(firebaseConfig));
 const app = document.getElementById('app');
@@ -404,8 +404,17 @@ function startDrag(e, li, startY) {
 /* ---------- 보고서 복사 ---------- */
 async function copyReport() {
   const { text, html } = buildReport(items, today());
-  if (!text) return toast('복사할 항목 없음');
+  if (!text) return toast('보고할 항목 없음');
   const w = win();
+  if (host && window.__aiMail) {   // PC 앱: 지난 보고 메일에 전체 회신 초안을 Outlook에 띄움 (보내기는 직접)
+    const d = new Date(today() + 'T00:00'), day = `${d.getMonth() + 1}월 ${d.getDate()}일`;
+    const f = `font-size:10pt;font-family:'맑은 고딕'`;
+    const top = `<p style="margin:0;${f}">김혜림 매니저님,</p><p style="margin:0;${f}">&nbsp;</p>` +
+      `<p style="margin:0;${f}">하기와 같이 ${day} 업무보고 드립니다.</p>` +
+      `<p style="margin:0;${f}">변경된 내용은 <span style="color:#EE0000">적색</span> 글꼴로 표기하였습니다.</p>`;
+    host.postMessage(`report:${day}\n<div style="${f}">${top}${html}</div>`);
+    return clearRedAfter('메일 초안 여는 중');
+  }
   try {
     await w.navigator.clipboard.write([new w.ClipboardItem({
       'text/html': new Blob([`<div style="font-family:'맑은 고딕',sans-serif;font-size:10pt">${html}</div>`], { type: 'text/html' }),
@@ -414,10 +423,13 @@ async function copyReport() {
   } catch {
     await w.navigator.clipboard.writeText(text);
   }
-  // 보고 후 빨강 한 번에 해제 (Ctrl+Z로 되돌리기 가능)
-  const red = items.filter(i => i.changed && !i.noCopy);   // 복사에서 뺀 항목은 아직 보고 전이므로 빨강 유지
-  if (!red.length) return toast('복사됨');
-  toast('복사됨', '빨강 모두 해제', () => write(Object.fromEntries(red.map(i => [i.id, { changed: null }]))));
+  clearRedAfter('복사됨');
+}
+// 보고 후 빨강 한 번에 해제 (알림의 버튼으로)
+function clearRedAfter(msg) {
+  const red = items.filter(i => i.changed && !i.noCopy);   // 보고에서 뺀 항목은 아직 보고 전이므로 빨강 유지
+  if (!red.length) return toast(msg);
+  toast(msg, '빨강 모두 해제', () => write(Object.fromEntries(red.map(i => [i.id, { changed: null }]))));
 }
 
 /* ---------- 항상 위(핀): PC 앱이면 실제 창, 브라우저면 미니 창 ---------- */

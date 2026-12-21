@@ -264,7 +264,7 @@ class MainForm : Form
             await web.EnsureCoreWebView2Async(env);
             web.CoreWebView2.WebMessageReceived += OnWebMessage;
             web.CoreWebView2.NewWindowRequested += OnNewWindow;
-            await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__aiStrip = 1; window.__aiPopup = 1;");   // 노트 서랍 방식·후보 작은 창 지원 알림
+            await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__aiStrip = 1; window.__aiPopup = 1; window.__aiMail = 1;");   // 노트 서랍 방식·후보 작은 창 지원 알림
             CandForm.Env = env;
             // 테스트용: 실행 인자로 폴더를 주면 온라인 대신 그 폴더의 화면을 띄움
             string[] args = Environment.GetCommandLineArgs();
@@ -292,6 +292,28 @@ class MainForm : Form
         }
     }
 
+    // "메일 작성": 첫 줄 = 날짜("12월 21일"), 나머지 = 본문 HTML → report-mail.ps1이 지난 보고 메일에 전체 회신 초안을 띄움 (보내지 않음)
+    void ReportMail(string data)
+    {
+        int nl = data.IndexOf('\n');
+        if (nl < 0) return;
+        string day = data.Substring(0, nl).Replace("\"", "");
+        try
+        {
+            Directory.CreateDirectory(dataDir);
+            string ps = Path.Combine(dataDir, "report-mail.ps1");
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("report-mail.ps1"))
+            using (FileStream f = File.Create(ps)) s.CopyTo(f);
+            string htm = Path.Combine(Path.GetTempPath(), "ai-report-" + DateTime.Now.Ticks + ".htm");
+            File.WriteAllText(htm, data.Substring(nl + 1), new System.Text.UTF8Encoding(false));
+            System.Diagnostics.ProcessStartInfo p = new System.Diagnostics.ProcessStartInfo("powershell.exe",
+                "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" -Html \"" + htm + "\" -Day \"" + day + "\"");
+            p.UseShellExecute = false; p.CreateNoWindow = true;
+            System.Diagnostics.Process.Start(p);
+        }
+        catch (Exception ex) { MessageBox.Show("메일 초안을 만들지 못했습니다.\n\n" + ex.Message, "Action Items"); }
+    }
+
     // 웹 화면의 [고정] 버튼 ↔ 실제 창 "항상 위"
     void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -302,6 +324,7 @@ class MainForm : Form
         if (msg == "autostart:off") SetAutostart(false);
         if (msg == "note:open") SetNote(true);
         if (msg == "note:close") SetNote(false);
+        if (msg.StartsWith("report:")) ReportMail(msg.Substring(7));
         SendPinState();
     }
 
