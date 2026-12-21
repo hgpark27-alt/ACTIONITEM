@@ -2,7 +2,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getDatabase, ref, onValue, update, get, push } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
-import { ymd, inboxDecide } from './core.js?v=20261221';
+import { ymd, inboxDecide } from './core.js?v=20261221b';
 
 const db = getDatabase(initializeApp(firebaseConfig));
 const host = window.chrome && window.chrome.webview;

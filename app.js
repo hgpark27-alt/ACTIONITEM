@@ -2,7 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getDatabase, ref, onValue, push, update, get, set } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
 import { ymd, parseQuickInput, dateLabel, fullTitle, visibleItems, groupByDate, buildReport,
-  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, weekShort, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan, inboxNew, inboxDecide } from './core.js?v=20261221';
+  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan, inboxNew, inboxDecide } from './core.js?v=20261221b';
 
 const db = getDatabase(initializeApp(firebaseConfig));
 const app = document.getElementById('app');
@@ -455,7 +455,7 @@ async function togglePin() {
   $('quick').focus();
 }
 
-/* ---------- 주간업무 (이번 달 월~금 달력: 이번 주만 크게, 날짜 누르면 작은 창) ---------- */
+/* ---------- 주간업무 (평소 이번 주만, 펼치면 이번 달 월~금 · 날짜 누르면 작은 창) ---------- */
 // u/{key}/week/{mon..fri} = [{t: 글, c: 성격, r: 반복, a: 반복 기준 날짜}]. 한 줄 = 업무 하나, 시간 있으면 시간순
 let weekUnsub = null;
 let week = {};              // 요일 → 업무 목록
@@ -476,13 +476,12 @@ function startWeek() {
     renderWeek();
     if (wpop && wpop.edit === null) renderWpop();   // 쓰는 중엔 덮어쓰지 않음
   });
-  setWeekOpen(localStorage.getItem('ai-week') === '1');
 }
 // 그날 하는 업무 (반복 맞는 것만, 시간순)
 const dayItems = date => weekSorted(week[wdOf(date)] || []).filter(x => weekOccurs(x, date));
 function wrowHtml(x) {
   const s = weekSplit(x.t);
-  return `<li class="wrow" data-c="${weekCat(x)}" title="${esc(x.t)}"><span class="wdot"></span><span class="wt">${esc(s.text)}</span>${s.time ? `<span class="wtime">${weekTimeShort(s.time)}</span>` : ''}<span class="wsh">${esc(weekShort(x.t))}</span></li>`;
+  return `<li class="wrow" data-c="${weekCat(x)}" title="${esc(x.t)}"><span class="wdot"></span><span class="wt">${esc(s.text)}</span>${s.time ? `<span class="wtime">${weekTimeShort(s.time)}</span>` : ''}</li>`;
 }
 function renderWeek() {
   const el = $('week'), t = today(), weeks = monthWeeks(t);
@@ -490,14 +489,13 @@ function renderWeek() {
   if (cur < 0) cur = weeks.length - 1;
   const mon = t.slice(0, 7);
   el.innerHTML = `<div class="whead">${WD_KO.map(d => `<span>${d}</span>`).join('')}</div>` + weeks.map((w, wi) =>
-    `<div class="wweek${wi === cur ? ' cur' : ''}">${w.map((date, i) => {
+    `<div class="wweek${wi === cur ? ' cur' : ''}">${w.map(date => {
       const cls = (date === t ? ' today' : '') + (date < t ? ' past' : '') + (date.slice(0, 7) !== mon ? ' out' : '');
-      return `<div class="wcell${cls}" data-date="${date}"><b><i>${WD_KO[i]}</i><span>${+date.slice(8)}</span></b><ul class="wlist">${dayItems(date).map(wrowHtml).join('')}</ul></div>`;
+      return `<div class="wcell${cls}" data-date="${date}"><b>${+date.slice(8)}</b><ul class="wlist">${dayItems(date).map(wrowHtml).join('')}</ul></div>`;
     }).join('')}</div>`).join('');
-  el.style.setProperty('--wh', (20 + 118 + (weeks.length - 1) * 26) + 'px');   // 머리 + 이번 주 + 나머지 주
 }
+// 펼침은 잠깐 보는 용도: 기억하지 않고, 바깥 누르면 접힘
 function setWeekOpen(on) {
-  localStorage.setItem('ai-week', on ? '1' : '0');
   $('week').classList.toggle('open', on);
   $('weekBtn').classList.toggle('on', on);
   if (!on && wpop) closePop();
@@ -752,7 +750,7 @@ app.addEventListener('click', e => {
   if (t.closest('#setBtn')) return setPop(t.closest('#setBtn'));
   if (t.closest('#noteBtn')) return setNoteOpen(!noteOn);
   if (t.closest('#weekBtn')) return setWeekOpen(!$('week').classList.contains('open'));
-  if (t.closest('#week') && !$('week').classList.contains('open')) return setWeekOpen(true);   // 얇은 띠 누르면 펼침
+  if ($('week').classList.contains('open') && !t.closest('#week, #pop')) setWeekOpen(false);   // 달력·작은 창 바깥 누르면 접기
   if (t.closest('#week .wcell')) return openWpop(t.closest('.wcell'));   // 날짜 누르면 그날 업무 작은 창
   if (t.closest('#noteU')) return underlineNote();
   if (t.closest('#candBtn')) return showCands(t.closest('#candBtn'));
