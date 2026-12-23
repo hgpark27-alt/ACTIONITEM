@@ -20,7 +20,19 @@ static class Program
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }   // 고해상도 화면에서 흐릿하지 않게
         if (Installer.InstallIfNeeded()) return;                            // 받은 파일을 실행하면 설치 후 설치본을 띄우고 끝
         AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbedded;          // exe 안에 넣어둔 WebView2 DLL 사용
+        if (!HasWebView2()) return;
         Runner.Run();
+    }
+
+    // 화면을 띄우는 Microsoft Edge WebView2 런타임이 없는 PC(옛 Windows 10 등): 받는 곳 안내
+    static bool HasWebView2()
+    {
+        string v = null;
+        try { v = CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch { }
+        if (!string.IsNullOrEmpty(v)) return true;
+        if (MessageBox.Show("이 PC에 Microsoft Edge WebView2 런타임이 없어 화면을 띄울 수 없습니다.\n받는 페이지를 열까요? 설치한 뒤 Action Items를 다시 실행하세요.", "Action Items", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+            System.Diagnostics.Process.Start("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+        return false;
     }
 
     static Assembly ResolveEmbedded(object sender, ResolveEventArgs e)
@@ -52,6 +64,7 @@ static class Installer
         if (string.Equals(me, Path.GetFullPath(Exe), StringComparison.OrdinalIgnoreCase)) return false;
         try
         {
+            bool first = !File.Exists(Exe);
             Directory.CreateDirectory(Dir);
             CloseInstalledApp();
             File.Copy(me, Exe, true);
@@ -59,7 +72,11 @@ static class Installer
             Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Action Items.lnk"));
             Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Action Items.lnk"));
             using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+            {
                 if (k.GetValue("ActionItem") != null) k.SetValue("ActionItem", "\"" + Exe + "\"");   // 자동 실행을 켜 둔 경우 설치본으로
+                else if (first && MessageBox.Show("Windows를 켤 때 Action Items를 자동으로 실행할까요?\n(나중에 톱니바퀴 메뉴에서 바꿀 수 있습니다)", "Action Items 설치", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    k.SetValue("ActionItem", "\"" + Exe + "\"");
+            }
             System.Diagnostics.Process.Start(Exe);
             return true;
         }
@@ -264,7 +281,9 @@ class MainForm : Form
             await web.EnsureCoreWebView2Async(env);
             web.CoreWebView2.WebMessageReceived += OnWebMessage;
             web.CoreWebView2.NewWindowRequested += OnNewWindow;
-            await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__aiStrip = 1; window.__aiPopup = 1; window.__aiMail = 1;");   // 노트 서랍 방식·후보 작은 창 지원 알림
+            // 노트 서랍 방식·후보 작은 창 지원 알림. 메일 작성은 이 PC에 mail.on 파일이 있을 때만 (배포판은 보고서 복사)
+            bool mail = File.Exists(Path.Combine(dataDir, "mail.on"));
+            await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.__aiStrip = 1; window.__aiPopup = 1;" + (mail ? " window.__aiMail = 1;" : ""));
             CandForm.Env = env;
             // 테스트용: 실행 인자로 폴더를 주면 온라인 대신 그 폴더의 화면을 띄움
             string[] args = Environment.GetCommandLineArgs();
@@ -292,12 +311,13 @@ class MainForm : Form
         }
     }
 
-    // "메일 작성": 첫 줄 = 날짜("12월 21일"), 나머지 = 본문 HTML → report-mail.ps1이 지난 보고 메일에 전체 회신 초안을 띄움 (보내지 않음)
+    // "메일 작성": 첫 줄 = 오늘(2026-12-23), 나머지 = 보고 목록 HTML → report-mail.ps1이 지난 보고 메일에 전체 회신 초안을 띄움 (보내지 않음)
     void ReportMail(string data)
     {
         int nl = data.IndexOf('\n');
         if (nl < 0) return;
-        string day = data.Substring(0, nl).Replace("\"", "");
+        string day = data.Substring(0, nl);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(day, @"^\d{4}-\d{2}-\d{2}$")) return;
         try
         {
             Directory.CreateDirectory(dataDir);
@@ -307,7 +327,7 @@ class MainForm : Form
             string htm = Path.Combine(Path.GetTempPath(), "ai-report-" + DateTime.Now.Ticks + ".htm");
             File.WriteAllText(htm, data.Substring(nl + 1), new System.Text.UTF8Encoding(false));
             System.Diagnostics.ProcessStartInfo p = new System.Diagnostics.ProcessStartInfo("powershell.exe",
-                "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" -Html \"" + htm + "\" -Day \"" + day + "\"");
+                "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" -Html \"" + htm + "\" -Date " + day);
             p.UseShellExecute = false; p.CreateNoWindow = true;
             System.Diagnostics.Process.Start(p);
         }

@@ -2,7 +2,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getDatabase, ref, onValue, push, update, get, set } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
 import { ymd, parseQuickInput, dateLabel, fullTitle, visibleItems, groupByDate, buildReport,
-  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan, inboxNew, inboxDecide, inboxRestore, inboxArchive } from './core.js?v=20261221e';
+  nameToKey, categoryList, categoryTree, renameCategory, cleanPath, catHue, toCSV, noteLines, cleanNoteHtml, textToNoteHtml, noteHtmlToText, weekList, weekSplit, weekCat, weekSorted, WEEK_CATS, worldClocks, redExpiry, weekOccurs, weekCycles, weekCycleLabel, monthWeeks, weekTimeShort, recentCategories, weekSyncPlan, inboxNew, inboxDecide, inboxRestore, inboxArchive } from './core.js?v=20261223b';
 
 const db = getDatabase(initializeApp(firebaseConfig));
 const app = document.getElementById('app');
@@ -58,7 +58,7 @@ async function migrateOldCode() {
 /* ---------- DB 연결 ---------- */
 function start() {
   $('login').hidden = true; $('main').hidden = false;
-  $('who').textContent = name;
+  $('who').textContent = name; setCopyLabel();
   if (unsub) unsub();
   itemsRef = ref(db, `u/${key}/items`);
   unsub = onValue(itemsRef, snap => {
@@ -402,17 +402,15 @@ function startDrag(e, li, startY) {
 }
 
 /* ---------- 보고서 복사 ---------- */
+// 메일 작성은 PC 앱이 켜 준 PC에서만 (사람마다 보고 메일 말투가 달라 배포판은 복사)
+const mailMode = () => !!(host && window.__aiMail);
+const setCopyLabel = () => { $('copyBtn').textContent = mailMode() ? '메일 작성' : '보고서 복사'; };
 async function copyReport() {
   const { text, html } = buildReport(items, today());
   if (!text) return toast('보고할 항목 없음');
   const w = win();
-  if (host && window.__aiMail) {   // PC 앱: 지난 보고 메일에 전체 회신 초안을 Outlook에 띄움 (보내기는 직접)
-    const d = new Date(today() + 'T00:00'), day = `${d.getMonth() + 1}월 ${d.getDate()}일`;
-    const f = `font-size:10pt;font-family:'맑은 고딕'`;
-    const top = `<p style="margin:0;${f}">김혜림 매니저님,</p><p style="margin:0;${f}">&nbsp;</p>` +
-      `<p style="margin:0;${f}">하기와 같이 ${day} 업무보고 드립니다.</p>` +
-      `<p style="margin:0;${f}">변경된 내용은 <span style="color:#EE0000">적색</span> 글꼴로 표기하였습니다.</p>`;
-    host.postMessage(`report:${day}\n<div style="${f}">${top}${html}</div>`);
+  if (mailMode()) {   // 내 PC 앱: 지난번 보낸 Action Item 메일에 전체 회신 초안을 Outlook에 띄움 (보내기는 직접)
+    host.postMessage(`report:${today()}\n<div style="font-size:10pt;font-family:'맑은 고딕'">${html}</div>`);
     return clearRedAfter('메일 초안 여는 중');
   }
   try {
