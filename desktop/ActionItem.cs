@@ -27,9 +27,13 @@ static class Program
     // 화면을 띄우는 Microsoft Edge WebView2 런타임이 없는 PC(옛 Windows 10 등): 받는 곳 안내
     static bool HasWebView2()
     {
-        string v = null;
-        try { v = CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch { }
-        if (!string.IsNullOrEmpty(v)) return true;
+        // 설치 기록(레지스트리)으로 확인. 로더 DLL을 꺼내기 전이라 WebView2 API는 쓰지 않음
+        const string id = @"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+        foreach (string k in new[] { @"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\" + id, @"HKEY_LOCAL_MACHINE\SOFTWARE\" + id, @"HKEY_CURRENT_USER\Software\" + id })
+        {
+            string v = Microsoft.Win32.Registry.GetValue(k, "pv", null) as string;
+            if (!string.IsNullOrEmpty(v) && v != "0.0.0.0") return true;
+        }
         if (MessageBox.Show("이 PC에 Microsoft Edge WebView2 런타임이 없어 화면을 띄울 수 없습니다.\n받는 페이지를 열까요? 설치한 뒤 Action Items를 다시 실행하세요.", "Action Items", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
             System.Diagnostics.Process.Start("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
         return false;
